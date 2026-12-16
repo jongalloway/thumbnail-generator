@@ -107,7 +107,10 @@ npm run generate -- --title "NuGet Tips" --background Azure_Light_Blank_Azure-Ne
 ```
 
 This prints `Thumbnail saved to: thumbnail.svg` and writes a 1280×720 SVG.
-Relative asset and output paths are resolved from the current directory.
+Relative output paths are resolved from the current directory. For custom assets,
+prefix filenames with `./` (for example, `--background ./custom.png` or
+`--logos ./logo.svg`), or include a directory component; bare names are looked up
+in the bundled asset directories.
 
 **Troubleshooting**
 
