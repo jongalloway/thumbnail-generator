@@ -58,6 +58,74 @@ The editor theme does not change thumbnail backgrounds, text variants, or export
 
 The site is configured to deploy to GitHub Pages. Simply push to the main branch and the GitHub Actions workflow will build and deploy automatically.
 
+## Running the CLI
+
+The CLI generates **.NET Blog** thumbnails without starting the web app. From a
+local checkout, install Node.js and the project dependencies (CI uses Node.js
+24.19.0):
+
+```bash
+npm ci
+```
+
+Run commands from the repository root. The `--` after `npm run generate` passes
+the remaining arguments to the CLI:
+
+```bash
+npm run generate -- --title "My Title" [options]
+npm run generate -- --help
+```
+
+You can also invoke it directly with `node cli/generate-thumbnail.mjs`. See the
+[CLI source](./cli/generate-thumbnail.mjs) for implementation details.
+
+| Option | Description |
+| --- | --- |
+| `--title` | Required title text. |
+| `--subtitle` | Subtitle text. |
+| `--pill` | Badge text. |
+| `--background` | Background filename from `public/templates/dotnet-blog/backgrounds/`, or a path to an image. Without one, a plain dark background is used. |
+| `--logos` | Comma-separated logo names from `public/logos/` (without extensions), or image paths. |
+| `--variant` | Text color scheme: `dark` (default, for dark backgrounds) or `light` (for light backgrounds). |
+| `--resolution` | Width and height as `WIDTHxHEIGHT` (default `1920x1080`). |
+| `--format` | `png` (default) or `svg`. |
+| `--output` | Output path (default `thumbnail-{timestamp}.{format}` in the current directory). |
+| `--list-backgrounds`, `--list-logos` | List available bundled assets and exit. |
+| `--help`, `-h` | Show help and exit. |
+
+For example, generate a PNG with a logo:
+
+```bash
+npm run generate -- --title "Getting started with .NET" --subtitle "A beginner's guide" --pill "Tutorial" --logos dotnet --output thumbnail.png
+```
+
+The command prints `Thumbnail saved to: thumbnail.png` and writes a 1920×1080
+PNG in the current directory. For an SVG with a light background:
+
+```bash
+npm run generate -- --title "NuGet Tips" --background Azure_Light_Blank_Azure-Neutral.jpg --variant light --resolution 1280x720 --format svg --output thumbnail.svg
+```
+
+This prints `Thumbnail saved to: thumbnail.svg` and writes a 1280×720 SVG.
+Relative output paths are resolved from the current directory. For custom assets,
+prefix filenames with `./` (for example, `--background ./custom.png` or
+`--logos ./logo.svg`), or include a directory component; bare names are looked up
+in the bundled asset directories.
+
+**Troubleshooting**
+
+- If you see `Error: --title is required`, provide a non-empty title. Use
+  `--help` for usage.
+- If a module such as `canvas` cannot be found, run `npm ci` in the repository
+  root and check that installation completed successfully.
+- If an asset is not found, run `npm run generate -- --list-backgrounds` or
+  `npm run generate -- --list-logos` and check its name, or check that your
+  custom image path exists.
+- If the output size is unexpected, use positive dimensions such as
+  `--resolution 1280x720`; invalid values fall back to `1920x1080`.
+- If writing fails, ensure the output directory exists and is writable.
+  For unsupported formats, use `png` or `svg`.
+
 ## Layout Templates
 
 Templates are selected from the **Layout Template** dropdown and each one exposes its own fields.
