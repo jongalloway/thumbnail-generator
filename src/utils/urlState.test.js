@@ -36,6 +36,16 @@ describe('parseUrlState', () => {
             { id: 'github', name: 'GitHub', file: 'github.svg', url: '/logos/github.svg' },
         ])
     })
+
+    it('detects hosted render mode and SVG output', () => {
+        const state = parseUrlState(
+            '?render=1&template=dotnet-blog&format=svg&resolution=1280x720&title=Hello'
+        )
+
+        expect(state.renderMode).toBe(true)
+        expect(state.exportFormat).toBe('svg')
+        expect(state.resolution).toBe('1280x720')
+    })
 })
 
 describe('buildShareParams', () => {

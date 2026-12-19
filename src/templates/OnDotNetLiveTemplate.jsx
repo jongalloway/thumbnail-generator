@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { escapeXml, escapeXmlPreservingSpaces, getTextMeasureContext, parseResolution, wrapTextToWidth } from '../utils/svgUtils'
 import { replaceTokens } from '../utils/svgTemplateProcessor'
 
@@ -12,9 +12,19 @@ const TEMPLATE_PATHS = {
 const templateCache = {
     templates: {},
     loading: {},
+    subscribers: new Set(),
 
     get(guestCount) {
         return this.templates[guestCount] || null
+    },
+
+    subscribe(callback) {
+        this.subscribers.add(callback)
+        return () => this.subscribers.delete(callback)
+    },
+
+    notify() {
+        this.subscribers.forEach(callback => callback())
     },
 
     load(guestCount) {
@@ -33,6 +43,7 @@ const templateCache = {
             .then(content => {
                 this.templates[guestCount] = content
                 this.loading[guestCount] = false
+                this.notify()
             })
             .catch(err => {
                 console.error(`Failed to load template for ${guestCount} guests:`, err)
@@ -51,6 +62,7 @@ export function OnDotNetLiveTemplate({
     resolution,
 }) {
     const templateRef = useRef(null)
+    const [, setTemplateVersion] = useState(0)
 
     const {
         title = '',
@@ -61,6 +73,8 @@ export function OnDotNetLiveTemplate({
         time = '',
         guests = [],
     } = values
+
+    useEffect(() => templateCache.subscribe(() => setTemplateVersion(version => version + 1)), [])
 
     const numGuests = Math.min(2, Math.max(1, parseInt(guestCount, 10) || 1))
 
@@ -151,7 +165,7 @@ export function OnDotNetLiveTemplate({
         return svg
     }, [resolution, title, guest1Name, guest2Name, day, time, guests])
 
-    return { generateSvg }
+    return { generateSvg, isReady: Boolean(templateRef.current) }
 }
 
 export default OnDotNetLiveTemplate

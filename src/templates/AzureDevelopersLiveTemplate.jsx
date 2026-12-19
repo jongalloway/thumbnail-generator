@@ -89,7 +89,7 @@ export function AzureDevelopersLiveTemplate({ values, resolution }) {
         return svg
     }, [resolution, speakerNames, speakers, topic])
 
-    return { generateSvg }
+    return { generateSvg, isReady: Boolean(templateRef.current) }
 }
 
 export default AzureDevelopersLiveTemplate
