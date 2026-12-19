@@ -59,23 +59,46 @@ fixed artwork.
 ?render=1&template=dotnet-blog&title=Getting%20started%20with%20.NET&subtitle=For%20beginners&pill=Tutorial&format=png&resolution=1920x1080
 ```
 
-Supported render formats are `jpg`, `png`, `webp`, and `svg`. The page exposes
-`window.thumbnailGeneratorStatus` and dispatches a
-`thumbnail-generator-status` event. The status is `rendering`, `complete`, or
-`error` and includes the selected template, background, resolution, and format.
+Supported render formats are `jpg`, `png`, `webp`, and `svg`. The page dispatches
+a `thumbnail-generator-status` event while rendering and exposes a structured
+result on completion:
+`window.thumbnailGeneratorStatus` has the selected template, background,
+resolution, format, filename, content type, and an `imageUrl` blob reference.
+`window.thumbnailGeneratorResult` contains the same result, and the page offers
+a `#thumbnail-generator-download` link. Browser-capable agents can wait for
+`thumbnailGeneratorStatus.status === "complete"` and retrieve that image URL.
 
-The repository includes a Playwright downloader for agent and skill workflows:
+The standalone Node.js helper is published with the site. Download it once and
+run it from another repository without cloning this project or installing npm
+packages. It uses a locally installed Edge, Chrome, or Chromium via the browser's
+native DevTools protocol; it does not use Playwright or a hosted browser service.
+Node.js 22 or later is required.
 
-```bash
-npm ci
-npx playwright install chromium
-npm run render:hosted -- --template dotnet-blog --title "Getting started with .NET" --format png --output thumbnail.png
+```powershell
+Invoke-WebRequest `
+  -Uri "https://jongalloway.github.io/thumbnail-generator/thumbnail-render.mjs" `
+  -OutFile "$env:TEMP\thumbnail-render.mjs"
+node "$env:TEMP\thumbnail-render.mjs" --title "Getting started with .NET" --format png --output thumbnail.png
 ```
 
-PowerShell and Bash wrappers are available at
-`scripts/generate-thumbnail.ps1` and `scripts/generate-thumbnail.sh`.
-For topic-based templates, `--title` maps to the topic field; use `--topic` to
-override it explicitly.
+For .NET authors, a single-file C# helper is also available. It requires the
+.NET 10 SDK or later and a local Edge, Chrome, or Chromium installation, but
+does not require Node.js or NuGet packages:
+
+```powershell
+Invoke-WebRequest `
+  -Uri "https://jongalloway.github.io/thumbnail-generator/thumbnail-render.cs" `
+  -OutFile "$env:TEMP\thumbnail-render.cs"
+dotnet run "$env:TEMP\thumbnail-render.cs" -- --title "Getting started with .NET" --format png --output thumbnail.png
+```
+
+The [PowerShell](./scripts/generate-thumbnail.ps1) and
+[Bash](./scripts/generate-thumbnail.sh) wrappers download the current helper
+from GitHub Pages automatically. For topic-based templates, `--title` maps to
+the topic field; use `--topic` to override it explicitly.
+
+A copyable Copilot skill for the .NET blog repository is in
+[`.github/skills/generate-thumbnail/SKILL.md`](./.github/skills/generate-thumbnail/SKILL.md).
 
 ### Editor appearance
 

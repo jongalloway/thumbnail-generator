@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildHostedRenderUrl } from '../../scripts/hosted-render-url.mjs'
+import { buildHostedRenderUrl } from '../../public/thumbnail-render.mjs'
 
 describe('buildHostedRenderUrl', () => {
     it('maps title to topic for topic templates', () => {

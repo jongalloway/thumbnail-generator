@@ -164,11 +164,20 @@ function pickRandomBackground(backgrounds) {
   return backgrounds[Math.floor(Math.random() * backgrounds.length)]
 }
 
+function getRenderFilename(title, format) {
+  const safeTitle = (title || 'thumbnail')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'thumbnail'
+  return `${safeTitle}.${format}`
+}
+
 function App() {
   // Load persisted settings on init
   const persistedSettings = useMemo(() => loadPersistedSettings(), [])
   const urlState = useMemo(() => parseUrlState(window.location.search, discoveredLogos), [])
   const renderMode = urlState.renderMode
+  const [renderResult, setRenderResult] = useState(null)
   const persistedTemplateId = persistedSettings.templateId
   const initialTemplateId = urlState.hasTemplate
     ? urlState.templateId
@@ -325,15 +334,17 @@ function App() {
 
     const selectedBackgroundId = selectedBackground?.isUploaded ? null : selectedBackground?.id || null
 
-    const setRenderStatus = (status) => {
+    const setRenderStatus = (status, result = {}) => {
       const detail = {
         status,
         template: selectedTemplateId,
         background: selectedBackgroundId,
         resolution,
         format: exportFormat,
+        ...result,
       }
       window.thumbnailGeneratorStatus = detail
+      if (status === 'complete') window.thumbnailGeneratorResult = detail
       window.dispatchEvent(new CustomEvent('thumbnail-generator-status', { detail }))
     }
 
@@ -363,11 +374,17 @@ function App() {
         return
       }
 
-      setRenderStatus('complete')
+      const result = {
+        imageUrl: URL.createObjectURL(blob),
+        filename: getRenderFilename(fieldValues.title || fieldValues.topic, exportFormat),
+        contentType: blob.type,
+      }
+      setRenderResult(result)
+      setRenderStatus('complete', result)
     }
 
     runRender()
-  }, [renderMode, selectedTemplateId, selectedBackground?.id, selectedBackground?.isUploaded, resolution, exportFormat, exportRaster, exportSvg, generateSvg])
+  }, [renderMode, selectedTemplateId, selectedBackground?.id, selectedBackground?.isUploaded, resolution, exportFormat, exportRaster, exportSvg, generateSvg, fieldValues.title, fieldValues.topic])
 
   const handleExportRaster = useCallback(() => {
     exportRaster(exportFormat)
@@ -665,6 +682,17 @@ function App() {
               onTemplateReadiness={setTemplateReadiness}
             />
           </div>
+          {renderMode && renderResult && (
+            <p className="render-result">
+              <a
+                id="thumbnail-generator-download"
+                href={renderResult.imageUrl}
+                download={renderResult.filename}
+              >
+                Download {renderResult.filename}
+              </a>
+            </p>
+          )}
           <div className="preview-actions">
             <button type="button" className="btn btn-clipboard" onClick={copyToClipboard} title="Copy to clipboard">
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
