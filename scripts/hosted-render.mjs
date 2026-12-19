@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { chromium } from 'playwright'
+import { buildHostedRenderUrl } from './hosted-render-url.mjs'
 
 const BASE_URL = 'https://jongalloway.github.io/thumbnail-generator/'
 
@@ -29,7 +30,8 @@ Usage:
 
 Options:
   --template     Template ID (default: dotnet-blog)
-  --title        Template title or topic field
+  --title        Template title (or topic for topic-based templates)
+  --topic        Topic text; overrides --title for topic-based templates
   --subtitle     Subtitle text
   --pill         Pill/badge text
   --background   Background ID; omit to choose randomly
@@ -52,39 +54,8 @@ if (args.help) {
 
 const baseUrl = args['base-url'] || BASE_URL
 const format = (args.format || 'png').toLowerCase()
-const template = args.template || 'dotnet-blog'
 const timeout = Number(args.timeout || 30000)
-const knownArgs = new Set([
-    'base-url',
-    'format',
-    'template',
-    'title',
-    'subtitle',
-    'pill',
-    'background',
-    'logos',
-    'resolution',
-    'output',
-    'timeout',
-])
-
-const url = new URL(baseUrl)
-url.searchParams.set('render', '1')
-url.searchParams.set('template', template)
-url.searchParams.set('format', format)
-
-if (args.title) url.searchParams.set('title', args.title)
-if (args.subtitle) url.searchParams.set('subtitle', args.subtitle)
-if (args.pill) url.searchParams.set('pill', args.pill)
-if (args.background) url.searchParams.set('background', args.background)
-if (args.logos) url.searchParams.set('logos', args.logos)
-if (args.resolution) url.searchParams.set('resolution', args.resolution)
-
-for (const [name, value] of Object.entries(args)) {
-    if (!knownArgs.has(name) && value) {
-        url.searchParams.set(name, value)
-    }
-}
+const url = buildHostedRenderUrl(args, baseUrl)
 
 const output = args.output
     ? path.resolve(args.output)
@@ -102,6 +73,7 @@ try {
     await page.waitForFunction(
         () => window.thumbnailGeneratorStatus?.status === 'complete'
             || window.thumbnailGeneratorStatus?.status === 'error',
+        undefined,
         { timeout },
     )
 

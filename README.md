@@ -74,6 +74,8 @@ npm run render:hosted -- --template dotnet-blog --title "Getting started with .N
 
 PowerShell and Bash wrappers are available at
 `scripts/generate-thumbnail.ps1` and `scripts/generate-thumbnail.sh`.
+For topic-based templates, `--title` maps to the topic field; use `--topic` to
+override it explicitly.
 
 ### Editor appearance
 

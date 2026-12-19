@@ -344,7 +344,7 @@ export function CommunityStandupTemplate({
         return svg
     }, [resolution, selectedBackground, pillLine1, pillLine2, topic, guests, guestNames])
 
-    return { generateSvg }
+    return { generateSvg, isReady: Boolean(templateRef.current) }
 }
 
 export default CommunityStandupTemplate

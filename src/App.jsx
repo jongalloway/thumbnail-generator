@@ -127,9 +127,9 @@ const templateComponents = {
  * Using `key={selectedTemplateId}` on this component forces React to unmount/remount
  * when the template changes, avoiding Rules of Hooks violations.
  */
-function TemplateRenderer({ templateId, values, selectedBackground, variant, resolution, onGenerateSvg }) {
+function TemplateRenderer({ templateId, values, selectedBackground, variant, resolution, onGenerateSvg, onTemplateReadiness }) {
   const TemplateComponent = templateComponents[templateId]
-  const { generateSvg } = TemplateComponent({ values, selectedBackground, variant, resolution })
+  const { generateSvg, isReady = true } = TemplateComponent({ values, selectedBackground, variant, resolution })
 
   // Keep parent's ref in sync with the latest onGenerateSvg
   const callbackRef = useRef(onGenerateSvg)
@@ -139,6 +139,9 @@ function TemplateRenderer({ templateId, values, selectedBackground, variant, res
   useEffect(() => {
     callbackRef.current(generateSvg)
   }, [generateSvg])
+  useEffect(() => {
+    onTemplateReadiness(templateId, isReady)
+  }, [templateId, isReady, onTemplateReadiness])
 
   const [previewWidth, previewHeight] = parseResolution(resolution)
 
@@ -166,24 +169,20 @@ function App() {
   const persistedSettings = useMemo(() => loadPersistedSettings(), [])
   const urlState = useMemo(() => parseUrlState(window.location.search, discoveredLogos), [])
   const renderMode = urlState.renderMode
+  const persistedTemplateId = persistedSettings.templateId
+  const initialTemplateId = urlState.hasTemplate
+    ? urlState.templateId
+    : persistedTemplateId && getTemplateIds().includes(persistedTemplateId)
+      ? persistedTemplateId
+      : getTemplateIds()[0]
   const initialRenderBackground = useMemo(() => {
     if (!renderMode) return null
-    const requestedTemplateId = urlState.templateId
-    if (getTemplate(requestedTemplateId)?.usesFixedBackground) return null
-    return pickRandomBackground(templateBackgrounds[requestedTemplateId] || [])
-  }, [renderMode, urlState.templateId])
+    if (getTemplate(initialTemplateId)?.usesFixedBackground) return null
+    return pickRandomBackground(templateBackgrounds[initialTemplateId] || [])
+  }, [renderMode, initialTemplateId])
 
   // URL settings take precedence over localStorage when provided.
-  const [selectedTemplateId, setSelectedTemplateId] = useState(() => {
-    if (urlState.hasTemplate) {
-      return urlState.templateId
-    }
-    const persisted = persistedSettings.templateId
-    if (persisted && getTemplateIds().includes(persisted)) {
-      return persisted
-    }
-    return getTemplateIds()[0]
-  })
+  const [selectedTemplateId, setSelectedTemplateId] = useState(initialTemplateId)
   const selectedTemplate = getTemplate(selectedTemplateId)
 
   // Template field values
@@ -298,6 +297,10 @@ function App() {
   const generateSvgRef = useRef(() => '')
   const setGenerateSvg = useCallback((fn) => { generateSvgRef.current = fn }, [])
   const generateSvg = useCallback(() => generateSvgRef.current(), [])
+  const readyTemplateIdRef = useRef(null)
+  const setTemplateReadiness = useCallback((templateId, isReady) => {
+    if (isReady) readyTemplateIdRef.current = templateId
+  }, [])
 
   // Export functionality
   const metadataQuery = buildShareParams({
@@ -336,15 +339,8 @@ function App() {
 
     const waitForReadySvg = async () => {
       if (document.fonts?.ready) await document.fonts.ready
-      for (let attempt = 0; attempt < 100; attempt += 1) {
-        const svg = generateSvg()
-        if (
-          typeof svg === 'string'
-          && svg.length > 0
-          && !svg.includes('Loading template...')
-        ) {
-          return true
-        }
+      for (let attempt = 0; attempt < 300; attempt += 1) {
+        if (readyTemplateIdRef.current === selectedTemplateId) return true
         await new Promise(resolve => setTimeout(resolve, 100))
       }
       return false
@@ -638,7 +634,11 @@ function App() {
 
           {/* Export Buttons */}
           <div className="export-actions">
-            <button type="button" className="btn btn-primary" onClick={handleExportRaster}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={exportFormat === 'svg' ? exportSvg : handleExportRaster}
+            >
               Export as {(exportFormat || 'jpg').toUpperCase()}
             </button>
             <button type="button" className="btn btn-secondary" onClick={exportSvg}>
@@ -662,6 +662,7 @@ function App() {
               variant={variant}
               resolution={resolution}
               onGenerateSvg={setGenerateSvg}
+              onTemplateReadiness={setTemplateReadiness}
             />
           </div>
           <div className="preview-actions">
