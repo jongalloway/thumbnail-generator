@@ -203,8 +203,17 @@ static class ThumbnailRenderer
         foreach (var (name, value) in options)
             if (!ClientOptions.Contains(name) && value.Length > 0) query[name] = value;
         var builder = new UriBuilder(uri);
+        var existing = builder.Query.TrimStart('?')
+            .Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Where(pair =>
+            {
+                var separator = pair.IndexOf('=');
+                var key = separator < 0 ? pair : pair[..separator];
+                key = Uri.UnescapeDataString(key.Replace('+', ' '));
+                return !query.ContainsKey(key);
+            });
         var additions = string.Join("&", query.Select(item => $"{Uri.EscapeDataString(item.Key)}={Uri.EscapeDataString(item.Value)}"));
-        builder.Query = string.IsNullOrEmpty(builder.Query) ? additions : $"{builder.Query.TrimStart('?')}&{additions}";
+        builder.Query = string.Join("&", existing.Append(additions).Where(value => value.Length > 0));
         return builder.Uri.ToString();
     }
 

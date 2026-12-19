@@ -2,7 +2,7 @@
 
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -70,6 +70,34 @@ function findBrowser(explicit) {
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
+function remainingTime(deadline) {
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) throw new Error('Timed out waiting for the hosted thumbnail')
+    return remaining
+}
+
+function waitForSocketOpen(socket, timeoutMs) {
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+            socket.close()
+            reject(new Error('Timed out connecting to the browser'))
+        }, timeoutMs)
+        const finish = callback => value => {
+            clearTimeout(timer)
+            socket.removeEventListener('open', onOpen)
+            socket.removeEventListener('error', onError)
+            socket.removeEventListener('close', onClose)
+            callback(value)
+        }
+        const onOpen = finish(resolve)
+        const onError = finish(() => reject(new Error('Failed to connect to browser')))
+        const onClose = finish(() => reject(new Error('Browser connection closed before opening')))
+        socket.addEventListener('open', onOpen, { once: true })
+        socket.addEventListener('error', onError, { once: true })
+        socket.addEventListener('close', onClose, { once: true })
+    })
+}
+
 class DevTools {
     constructor(socket) {
         this.socket = socket
@@ -82,6 +110,7 @@ class DevTools {
                 const pending = this.pending.get(message.id)
                 if (!pending) return
                 this.pending.delete(message.id)
+                clearTimeout(pending.timer)
                 if (message.error) pending.reject(new Error(message.error.message))
                 else pending.resolve(message.result)
             } else {
@@ -89,16 +118,29 @@ class DevTools {
             }
         })
         socket.addEventListener('close', () => {
-            for (const pending of this.pending.values()) pending.reject(new Error('Browser connection closed'))
+            for (const pending of this.pending.values()) {
+                clearTimeout(pending.timer)
+                pending.reject(new Error('Browser connection closed'))
+            }
             this.pending.clear()
         })
     }
 
-    send(method, params = {}, sessionId) {
+    send(method, params = {}, sessionId, timeoutMs) {
         const id = ++this.nextId
         return new Promise((resolve, reject) => {
-            this.pending.set(id, { resolve, reject })
-            this.socket.send(JSON.stringify({ id, method, params, ...(sessionId && { sessionId }) }))
+            const timer = setTimeout(() => {
+                this.pending.delete(id)
+                reject(new Error(`Timed out waiting for browser command: ${method}`))
+            }, timeoutMs)
+            this.pending.set(id, { resolve, reject, timer })
+            try {
+                this.socket.send(JSON.stringify({ id, method, params, ...(sessionId && { sessionId }) }))
+            } catch (error) {
+                clearTimeout(timer)
+                this.pending.delete(id)
+                reject(error)
+            }
         })
     }
 }
@@ -114,13 +156,11 @@ async function connectBrowser(browser, profile, deadline) {
             const [port, endpoint] = activePort.trim().split(/\r?\n/)
             const socket = new WebSocket(`ws://127.0.0.1:${port}${endpoint}`)
             try {
-                await new Promise((resolve, reject) => {
-                  socket.addEventListener('open', resolve, { once: true })
-                  socket.addEventListener('error', () => reject(new Error('Failed to connect to browser')), { once: true })
-                })
+                await waitForSocketOpen(socket, remainingTime(deadline))
             } catch {
                 socket.close()
-                await sleep(100)
+                if (Date.now() >= deadline) throw new Error('Timed out connecting to the browser')
+                await sleep(Math.min(100, remainingTime(deadline)))
                 continue
             }
             return new DevTools(socket)
@@ -136,9 +176,51 @@ async function connectBrowser(browser, profile, deadline) {
                 }
             }
         }
-        await sleep(100)
+        await sleep(Math.min(100, remainingTime(deadline)))
     }
     throw new Error('Timed out waiting for the browser to start')
+}
+
+function waitForExit(child, timeoutMs) {
+    if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true)
+    return new Promise(resolve => {
+        const timer = setTimeout(() => finish(false), timeoutMs)
+        const finish = result => {
+            clearTimeout(timer)
+            child.removeListener('exit', onExit)
+            child.removeListener('error', onError)
+            resolve(result)
+        }
+        const onExit = () => finish(true)
+        const onError = () => finish(false)
+        child.once('exit', onExit)
+        child.once('error', onError)
+    })
+}
+
+async function terminateProcessTree(browser) {
+    if (!browser.pid) return
+    if (process.platform === 'win32') {
+        const script = `$processes = @(Get-CimInstance Win32_Process); $ids = @(${browser.pid}); for ($i = 0; $i -lt $ids.Count; $i++) { $ids += @($processes | Where-Object { $_.ParentProcessId -eq $ids[$i] } | ForEach-Object { $_.ProcessId }) }; for ($i = $ids.Count - 1; $i -ge 0; $i--) { Stop-Process -Id $ids[$i] -Force -ErrorAction SilentlyContinue }`
+        const killer = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+            stdio: 'ignore',
+            windowsHide: true,
+        })
+        if (!await waitForExit(killer, 10000)) {
+            killer.kill()
+            await waitForExit(killer, 500)
+            console.warn('Timed out stopping the browser process tree')
+        }
+        return
+    }
+
+    try { process.kill(-browser.pid, 'SIGTERM') } catch (error) {
+        if (error.code !== 'ESRCH') console.warn(`Could not stop browser process group: ${error.message}`)
+    }
+    await sleep(500)
+    try { process.kill(-browser.pid, 'SIGKILL') } catch (error) {
+        if (error.code !== 'ESRCH') console.warn(`Could not force-stop browser process group: ${error.message}`)
+    }
 }
 
 async function run(args) {
@@ -150,6 +232,7 @@ async function run(args) {
     const url = buildHostedRenderUrl(args, args['base-url'] || BASE_URL)
     const browserPath = findBrowser(args.browser)
     const output = path.resolve(args.output || `thumbnail.${format}`)
+    const deadline = Date.now() + timeout
     const profile = await mkdtemp(path.join(os.tmpdir(), 'thumbnail-render-'))
     let browser
     let devtools
@@ -157,14 +240,13 @@ async function run(args) {
         browser = spawn(browserPath, [
             '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
             '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
-        ], { stdio: 'ignore' })
-        const deadline = Date.now() + timeout
+        ], { stdio: 'ignore', detached: process.platform !== 'win32' })
         devtools = await connectBrowser(browser, profile, deadline)
-        await devtools.send('Browser.setDownloadBehavior', { behavior: 'allowAndName', downloadPath: profile, eventsEnabled: true })
-        const { targetId } = await devtools.send('Target.createTarget', { url: 'about:blank' })
-        const { sessionId } = await devtools.send('Target.attachToTarget', { targetId, flatten: true })
-        await devtools.send('Page.enable', {}, sessionId)
-        const navigation = await devtools.send('Page.navigate', { url: url.toString() }, sessionId)
+        await devtools.send('Browser.setDownloadBehavior', { behavior: 'allowAndName', downloadPath: profile, eventsEnabled: true }, undefined, remainingTime(deadline))
+        const { targetId } = await devtools.send('Target.createTarget', { url: 'about:blank' }, undefined, remainingTime(deadline))
+        const { sessionId } = await devtools.send('Target.attachToTarget', { targetId, flatten: true }, undefined, remainingTime(deadline))
+        await devtools.send('Page.enable', {}, sessionId, remainingTime(deadline))
+        const navigation = await devtools.send('Page.navigate', { url: url.toString() }, sessionId, remainingTime(deadline))
         if (navigation.errorText) throw new Error(`Navigation failed: ${navigation.errorText}`)
 
         let status
@@ -183,7 +265,7 @@ async function run(args) {
             const result = await devtools.send('Runtime.evaluate', {
                 expression: 'window.thumbnailGeneratorStatus || null',
                 returnByValue: true,
-            }, sessionId)
+            }, sessionId, remainingTime(deadline))
             status = result.result.value
             if (status?.status === 'error') throw new Error('The hosted page reported a rendering error')
             if (status?.status === 'complete' && status.imageUrl) {
@@ -202,7 +284,7 @@ async function run(args) {
                     })()`,
                     awaitPromise: true,
                     returnByValue: true,
-                }, sessionId)
+                }, sessionId, remainingTime(deadline))
                 const image = imageResult.result.value
                 if (!image?.base64) throw new Error('The hosted page did not expose the generated image bytes')
                 const bytes = Buffer.from(image.base64, 'base64')
@@ -214,19 +296,23 @@ async function run(args) {
             }
             if (status?.status === 'complete' && completed && downloadId) {
                 await mkdir(path.dirname(output), { recursive: true })
-                await rename(path.join(profile, downloadId), output)
+                await copyFile(path.join(profile, downloadId), output)
                 console.log(JSON.stringify({ output, ...status }, null, 2))
                 return
             }
-            await sleep(100)
+            await sleep(Math.min(100, remainingTime(deadline)))
         }
         throw new Error(`Timed out after ${timeout} ms waiting for the thumbnail download`)
     } finally {
         if (devtools) {
-            await devtools.send('Browser.close').catch(error => {
+            await devtools.send('Browser.close', {}, undefined, 2000).catch(error => {
                 console.warn(`Could not close the browser cleanly: ${error.message}`)
             })
             devtools.socket.close()
+        }
+        if (browser && (!devtools || !await waitForExit(browser, 2000))) {
+            await terminateProcessTree(browser)
+            if (!await waitForExit(browser, 2000)) browser.kill('SIGKILL')
         }
         await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
     }
