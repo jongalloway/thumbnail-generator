@@ -120,17 +120,19 @@ export function parseUrlState(search = '', availableLogos = []) {
         .map(field => field.id) || []
     const requestedResolution = firstParam(params, URL_KEYS.resolution)
     const requestedExportFormat = firstParam(params, URL_KEYS.exportFormat)
+    const renderValue = params.get('render')
 
     return {
         templateId,
         hasTemplate: URL_KEYS.templateId.some(key => params.has(key)),
         hasFieldValues: providedFields.length > 0,
         providedFields,
+        renderMode: renderValue === '1' || renderValue?.toLowerCase() === 'true',
         backgroundId: firstParam(params, URL_KEYS.backgroundId),
         resolution: ['1200x630', '1920x1080', '1280x720'].includes(requestedResolution)
             ? requestedResolution
             : null,
-        exportFormat: ['jpg', 'png', 'webp'].includes(requestedExportFormat?.toLowerCase())
+        exportFormat: ['jpg', 'png', 'webp', 'svg'].includes(requestedExportFormat?.toLowerCase())
             ? requestedExportFormat.toLowerCase()
             : null,
         fieldValues: {

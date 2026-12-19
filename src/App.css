@@ -9,6 +9,46 @@
   padding: var(--spacing-md);
 }
 
+.render-mode {
+  max-width: none;
+  min-height: 100vh;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: transparent;
+}
+
+.render-mode .header,
+.render-mode .skip-link,
+.render-mode .controls,
+.render-mode .preview-actions,
+.render-mode .preview-help {
+  display: none;
+}
+
+.render-mode .editor {
+  display: block;
+  width: 100%;
+  max-width: none;
+}
+
+.render-mode .preview-section {
+  width: 100%;
+  max-width: none;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.render-mode .preview-container {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
 .skip-link {
   position: absolute;
   left: 12px;

@@ -156,10 +156,22 @@ function findBackgroundById(backgrounds, id) {
   return backgrounds.find(bg => bg.id === id) || null
 }
 
+function pickRandomBackground(backgrounds) {
+  if (!Array.isArray(backgrounds) || backgrounds.length === 0) return null
+  return backgrounds[Math.floor(Math.random() * backgrounds.length)]
+}
+
 function App() {
   // Load persisted settings on init
   const persistedSettings = useMemo(() => loadPersistedSettings(), [])
   const urlState = useMemo(() => parseUrlState(window.location.search, discoveredLogos), [])
+  const renderMode = urlState.renderMode
+  const initialRenderBackground = useMemo(() => {
+    if (!renderMode) return null
+    const requestedTemplateId = urlState.templateId
+    if (getTemplate(requestedTemplateId)?.usesFixedBackground) return null
+    return pickRandomBackground(templateBackgrounds[requestedTemplateId] || [])
+  }, [renderMode, urlState.templateId])
 
   // URL settings take precedence over localStorage when provided.
   const [selectedTemplateId, setSelectedTemplateId] = useState(() => {
@@ -181,8 +193,16 @@ function App() {
       templateBackgrounds[selectedTemplateId] || [],
       urlState.backgroundId
     )
-    const standupName = urlBackground && selectedTemplateId === 'dotnet-community-standup'
-      ? STANDUP_NAME_BY_BACKGROUND[urlBackground.id]
+    let standupBackground = urlBackground
+    if (
+      renderMode
+      && selectedTemplateId === 'dotnet-community-standup'
+      && !standupBackground
+    ) {
+      standupBackground = initialRenderBackground
+    }
+    const standupName = standupBackground
+      ? STANDUP_NAME_BY_BACKGROUND[standupBackground.id]
       : null
 
     if (standupName && !urlState.providedFields.includes('pillLine1')) {
@@ -199,6 +219,10 @@ function App() {
     if (urlBgId) {
       const found = findBackgroundById(templateBackgrounds[selectedTemplateId] || [], urlBgId)
       if (found) return found
+    }
+    if (renderMode && !getTemplate(selectedTemplateId)?.usesFixedBackground) {
+      const randomBackground = initialRenderBackground
+      if (randomBackground) return randomBackground
     }
     const persistedBgId = persistedSettings.backgroundId
     const persistedTemplateId = persistedSettings.templateId
@@ -290,6 +314,64 @@ function App() {
     fieldValues.title || fieldValues.topic,
     metadataQuery
   )
+
+  const renderStartedRef = useRef(false)
+  useEffect(() => {
+    if (!renderMode || renderStartedRef.current) return
+    renderStartedRef.current = true
+
+    const selectedBackgroundId = selectedBackground?.isUploaded ? null : selectedBackground?.id || null
+
+    const setRenderStatus = (status) => {
+      const detail = {
+        status,
+        template: selectedTemplateId,
+        background: selectedBackgroundId,
+        resolution,
+        format: exportFormat,
+      }
+      window.thumbnailGeneratorStatus = detail
+      window.dispatchEvent(new CustomEvent('thumbnail-generator-status', { detail }))
+    }
+
+    const waitForReadySvg = async () => {
+      if (document.fonts?.ready) await document.fonts.ready
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const svg = generateSvg()
+        if (
+          typeof svg === 'string'
+          && svg.length > 0
+          && !svg.includes('Loading template...')
+        ) {
+          return true
+        }
+        await new Promise(resolve => setTimeout(resolve, 100))
+      }
+      return false
+    }
+
+    const runRender = async () => {
+      setRenderStatus('rendering')
+      const ready = await waitForReadySvg()
+      if (!ready) {
+        setRenderStatus('error')
+        return
+      }
+
+      const blob = exportFormat === 'svg'
+        ? await exportSvg()
+        : await exportRaster(exportFormat)
+
+      if (!blob) {
+        setRenderStatus('error')
+        return
+      }
+
+      setRenderStatus('complete')
+    }
+
+    runRender()
+  }, [renderMode, selectedTemplateId, selectedBackground?.id, selectedBackground?.isUploaded, resolution, exportFormat, exportRaster, exportSvg, generateSvg])
 
   const handleExportRaster = useCallback(() => {
     exportRaster(exportFormat)
@@ -462,7 +544,7 @@ function App() {
   }
 
   return (
-    <div className="container">
+    <div className={`container${renderMode ? ' render-mode' : ''}`}>
       <nav aria-label="Skip links">
         <a className="skip-link" href="#thumbnail-controls">Skip to controls</a>
         <a className="skip-link" href="#thumbnail-preview">Skip to preview</a>
@@ -550,6 +632,7 @@ function App() {
               <option value="jpg">JPG</option>
               <option value="png">PNG</option>
               <option value="webp">WEBP</option>
+              <option value="svg">SVG</option>
             </select>
           </div>
 

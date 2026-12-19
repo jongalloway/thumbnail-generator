@@ -32,7 +32,7 @@ export function useExport(generateSvg, resolution, showToast, title, metadataQue
             const isWebPSupported = canvas.toDataURL('image/webp').indexOf('data:image/webp') === 0
             if (!isWebPSupported) {
                 showToast('WebP format is not supported in this browser. Try JPG or PNG instead.', 'error')
-                return
+                return null
             }
         }
 
@@ -66,7 +66,7 @@ export function useExport(generateSvg, resolution, showToast, title, metadataQue
             URL.revokeObjectURL(url)
             if (!blob) {
                 showToast('Export failed. Try SVG export instead.', 'error')
-                return
+                return null
             }
 
             const taggedBlob = await addImageMetadata(blob, fmt, {
@@ -80,9 +80,11 @@ export function useExport(generateSvg, resolution, showToast, title, metadataQue
             a.click()
             URL.revokeObjectURL(downloadUrl)
             showToast(`${extension.toUpperCase()} exported successfully!`)
+            return taggedBlob
         } catch (err) {
             console.error('Export failed:', err)
             showToast('Export failed. Try SVG export instead.', 'error')
+            return null
         }
     }, [resolution, generateSvg, showToast, title, metadataQuery])
 
@@ -99,9 +101,11 @@ export function useExport(generateSvg, resolution, showToast, title, metadataQue
             a.click()
             URL.revokeObjectURL(url)
             showToast('SVG exported successfully!')
+            return blob
         } catch (err) {
             console.error('SVG export failed:', err)
             showToast('SVG export failed.', 'error')
+            return null
         }
     }, [generateSvg, showToast, title])
 

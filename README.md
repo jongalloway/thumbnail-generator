@@ -48,6 +48,33 @@ Template selections and editable fields can be supplied as query parameters. URL
 
 Use `field.<id>` instead of `<id>` when preferred. Supported shared settings are `template`/`templateId`, `background`/`backgroundId`, `resolution`, and `format`/`exportFormat`. Upload fields such as images and logos cannot be populated from a URL.
 
+### Hosted render mode
+
+Add `render=1` to generate and download an image in the hosted browser instead of
+showing the editor. If `background` is omitted, a template-specific or shared
+background is selected uniformly at random. Fixed-background templates keep their
+fixed artwork.
+
+```text
+?render=1&template=dotnet-blog&title=Getting%20started%20with%20.NET&subtitle=For%20beginners&pill=Tutorial&format=png&resolution=1920x1080
+```
+
+Supported render formats are `jpg`, `png`, `webp`, and `svg`. The page exposes
+`window.thumbnailGeneratorStatus` and dispatches a
+`thumbnail-generator-status` event. The status is `rendering`, `complete`, or
+`error` and includes the selected template, background, resolution, and format.
+
+The repository includes a Playwright downloader for agent and skill workflows:
+
+```bash
+npm ci
+npx playwright install chromium
+npm run render:hosted -- --template dotnet-blog --title "Getting started with .NET" --format png --output thumbnail.png
+```
+
+PowerShell and Bash wrappers are available at
+`scripts/generate-thumbnail.ps1` and `scripts/generate-thumbnail.sh`.
+
 ### Editor appearance
 
 Use the compact theme control in the footer to choose **System Theme** (monitor), **Light** (sun), or **Dark** (moon). **System Theme** is the default and follows changes to your system color preference. Your selection is remembered in this browser. Hover for labels, or use Tab and the arrow keys to select a theme.
