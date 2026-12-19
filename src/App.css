@@ -49,6 +49,11 @@
   box-shadow: none;
 }
 
+.render-mode .render-result {
+  margin: var(--spacing-md);
+  text-align: center;
+}
+
 .skip-link {
   position: absolute;
   left: 12px;
